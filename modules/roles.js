@@ -28,7 +28,7 @@ function startRolesModule(client) {
                     await reaction.message.guild.members.cache.get(user.id).roles[action](roles[currentEmoji]);
                 }
             }
-        } else return;
+        }
     }
     console.log("Roles module initialized.");
 }
