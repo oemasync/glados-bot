@@ -66,7 +66,7 @@ function startMusicModule(client) {
 
         const command =
             client.commands.get(commandName) ||
-            client.commands.find((cmd) => cmd.aliases && cmd.aliases.includes(commandName));
+            client.commands.find((cmd) => cmd.aliases?.includes(commandName));
 
         if (!command) return;
 
