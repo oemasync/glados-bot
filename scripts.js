@@ -79,14 +79,6 @@ function getNumbers() {
 
 function msToTime(ms) {
     console.log(ms)
-    /*
-    var ms = s % 1000;
-    s = (s - ms) / 1000;
-    var secs = s % 60;
-    s = (s - secs) / 60;
-    var mins = s % 60;
-    var hrs = (s - mins) / 60;
-    */
     const seconds = parseInt((ms / 1000) % 60)
     const minutes = parseInt((ms / (1000 * 60)) % 60)
     const hours = parseInt((ms / (1000 * 60 * 60)) % 24);
@@ -102,7 +94,6 @@ function msToTime(ms) {
     } else {
       return 0 + ' seconds left'
     }
-   // return hrs + ':' + mins + ':' + secs;
 }
 
 function getTimeLeft(timer, embedMessage, msg, pollEmbed, removeReactions) {
