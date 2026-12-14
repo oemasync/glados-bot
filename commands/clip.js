@@ -27,7 +27,7 @@ const clip = {
 
     try {
       queueConstruct.connection = await channel.join();
-      const dispatcher = queueConstruct.connection
+      queueConstruct.connection
         .play(`./sounds/${args[0]}.mp3`)
         .on("finish", () => {
           message.client.queue.delete(message.guild.id);
