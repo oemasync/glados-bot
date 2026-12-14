@@ -11,7 +11,6 @@ module.exports = {
     name: "fire",
     description: i18n.__('fire.description'),
     execute(msg) {
-        //const args = msg.content.trim().split(/ +/g);
         const user = msg.mentions.users.first()
         console.log(user.username)
         if (msg.content.toLowerCase().startsWith(PREFIX + "fire")) {
