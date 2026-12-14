@@ -1,15 +1,96 @@
 const { play } = require("../modules/player");
 const ytdl = require("ytdl-core");
 const YouTubeAPI = require("simple-youtube-api");
-//const scdl = require("soundcloud-downloader").default
 const https = require("https");
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
-//const SOUNDCLOUD_CLIENT_ID = process.env.SOUNDCLOUD_CLIENT_ID;
 const { config, music } = require('../config')
 const youtube = new YouTubeAPI(YOUTUBE_API_KEY);
 const i18n = require("i18n");
 
 i18n.setLocale(config.locale);
+
+const videoPattern = /^(https?:\/\/)?(www\.)?(m\.)?(youtube\.com|youtu\.?be)\/.+$/gi;
+const playlistPattern = /^.*(list=)([^#&?]*).*/gi;
+const mobileScRegex = /^https?:\/\/(soundcloud\.app\.goo\.gl)\/(.*)$/;
+
+function hasConnectAndSpeak(message, channel) {
+  const permissions = channel.permissionsFor(message.client.user);
+  if (!permissions.has("CONNECT")) {
+    message.reply(i18n.__("play.missingPermissionConnect"));
+    return false;
+  }
+  if (!permissions.has("SPEAK")) {
+    message.reply(i18n.__("play.missingPermissionSpeak"));
+    return false;
+  }
+  return true;
+}
+
+async function resolveSongFromVideo(message, url) {
+  try {
+    const songInfo = await ytdl.getInfo(url);
+    return {
+      title: songInfo.videoDetails.title,
+      url: songInfo.videoDetails.video_url,
+      duration: songInfo.videoDetails.lengthSeconds
+    };
+  } catch (error) {
+    console.error(error);
+    await message.reply(error.message).catch(console.error);
+    return null;
+  }
+}
+
+async function resolveSongFromSearch(message, search) {
+  try {
+    const results = await youtube.searchVideos(search, 1, { part: "snippet" });
+    // PATCH 1 : avoid cases when there are nothing on the search results.
+    if (results.length <= 0) {
+      // No video results.
+      message.reply(i18n.__mf("play.songNotFound")).catch(console.error);
+      return null;
+    }
+    const songInfo = await ytdl.getInfo(results[0].url);
+    return {
+      title: songInfo.videoDetails.title,
+      url: songInfo.videoDetails.video_url,
+      duration: songInfo.videoDetails.lengthSeconds
+    };
+  } catch (error) {
+    console.error(error);
+    await message.reply(error.message).catch(console.error);
+    return null;
+  }
+}
+
+function followSoundcloudRedirect(message, url) {
+  try {
+    https.get(url, function (res) {
+      if (res.statusCode === 302) {
+        return message.client.commands.get("play").execute(message, [res.headers.location]);
+      } else {
+        return message.reply("No content could be found at that url.").catch(console.error);
+      }
+    });
+  } catch (error) {
+    console.error(error);
+    return message.reply(error.message).catch(console.error);
+  }
+  return message.reply("Following url redirection...").catch(console.error);
+}
+
+async function joinAndPlay(message, channel, queueConstruct) {
+  try {
+    queueConstruct.connection = await channel.join();
+    await queueConstruct.connection.voice.setSelfDeaf(true);
+    play(queueConstruct.songs[0], message);
+  } catch (error) {
+    console.error(error);
+    message.client.queue.delete(message.guild.id);
+    await channel.leave();
+    return message.channel.send(i18n.__('play.cantJoinChannel', {error: error})).catch(console.error);
+  }
+}
 
 module.exports = {
   name: "play",
@@ -21,25 +102,15 @@ module.exports = {
 
     const serverQueue = message.client.queue.get(message.guild.id);
     if (!channel) return message.reply(i18n.__("play.errorNotChannel")).catch(console.error);
-    /*if (serverQueue && channel !== message.guild.me.voice.channel)
-      return message
-        .reply(i18n.__mf("play.errorNotInSameChannel", { user: message.client.user }))
-        .catch(console.error);
-    */
+
     if (!args.length)
       return message
         .reply(i18n.__mf("play.usageReply", { prefix: message.client.prefix }))
         .catch(console.error);
 
-    const permissions = channel.permissionsFor(message.client.user);
-    if (!permissions.has("CONNECT")) return message.reply(i18n.__("play.missingPermissionConnect"));
-    if (!permissions.has("SPEAK")) return message.reply(i18n.__("play.missingPermissionSpeak"));
+    if (!hasConnectAndSpeak(message, channel)) return;
 
     const search = args.join(" ");
-    const videoPattern = /^(https?:\/\/)?(www\.)?(m\.)?(youtube\.com|youtu\.?be)\/.+$/gi;
-    const playlistPattern = /^.*(list=)([^#\&\?]*).*/gi;
-    //const scRegex = /^https?:\/\/(soundcloud\.com)\/(.*)$/;
-    const mobileScRegex = /^https?:\/\/(soundcloud\.app\.goo\.gl)\/(.*)$/;
     const url = args[0];
     const urlValid = videoPattern.test(args[0]);
 
@@ -49,19 +120,7 @@ module.exports = {
     }
 
     if (mobileScRegex.test(url)) {
-      try {
-        https.get(url, function (res) {
-          if (res.statusCode === 302) {
-            return message.client.commands.get("play").execute(message, [res.headers.location]);
-          } else {
-            return message.reply("No content could be found at that url.").catch(console.error);
-          }
-        });
-      } catch (error) {
-        console.error(error);
-        return message.reply(error.message).catch(console.error);
-      }
-      return message.reply("Following url redirection...").catch(console.error);
+      return followSoundcloudRedirect(message, url);
     }
 
     const queueConstruct = {
@@ -74,53 +133,14 @@ module.exports = {
       playing: true
     };
 
-    let songInfo = null;
     let song = null;
 
     if (urlValid) {
-      try {
-        songInfo = await ytdl.getInfo(url);
-        song = {
-          title: songInfo.videoDetails.title,
-          url: songInfo.videoDetails.video_url,
-          duration: songInfo.videoDetails.lengthSeconds
-        };
-      } catch (error) {
-        console.error(error);
-        return message.reply(error.message).catch(console.error);
-      }
-    /*} else if (scRegex.test(url)) {
-      try {
-        const trackInfo = await scdl.getInfo(url, SOUNDCLOUD_CLIENT_ID);
-        song = {
-          title: trackInfo.title,
-          url: trackInfo.permalink_url,
-          duration: Math.ceil(trackInfo.duration / 1000)
-        };
-      } catch (error) {
-        console.error(error);
-        return message.reply(error.message).catch(console.error);
-      }*/
+      song = await resolveSongFromVideo(message, url);
     } else {
-      try {
-        const results = await youtube.searchVideos(search, 1, { part: "snippet" });
-        // PATCH 1 : avoid cases when there are nothing on the search results.
-        if (results.length <= 0) {
-          // No video results.
-          message.reply(i18n.__mf("play.songNotFound")).catch(console.error);
-          return;
-        }
-        songInfo = await ytdl.getInfo(results[0].url);
-        song = {
-          title: songInfo.videoDetails.title,
-          url: songInfo.videoDetails.video_url,
-          duration: songInfo.videoDetails.lengthSeconds
-        };
-      } catch (error) {
-        console.error(error);
-        return message.reply(error.message).catch(console.error);
-      }
+      song = await resolveSongFromSearch(message, search);
     }
+    if (!song) return;
 
     if (serverQueue) {
       serverQueue.songs.push(song);
@@ -132,15 +152,6 @@ module.exports = {
     queueConstruct.songs.push(song);
     message.client.queue.set(message.guild.id, queueConstruct);
 
-    try {
-      queueConstruct.connection = await channel.join();
-      await queueConstruct.connection.voice.setSelfDeaf(true);
-      play(queueConstruct.songs[0], message);
-    } catch (error) {
-      console.error(error);
-      message.client.queue.delete(message.guild.id);
-      await channel.leave();
-      return message.channel.send(i18n.__('play.cantJoinChannel', {error: error})).catch(console.error);
-    }
+    return joinAndPlay(message, channel, queueConstruct);
   }
 };
