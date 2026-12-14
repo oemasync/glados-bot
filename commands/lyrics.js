@@ -19,6 +19,7 @@ module.exports = {
       lyrics = await lyricsFinder(queue.songs[0].title, "");
       if (!lyrics) lyrics = i18n.__mf("lyrics.lyricsNotFound", { title: title });
     } catch (error) {
+      console.error(error);
       lyrics = i18n.__mf("lyrics.lyricsNotFound", { title: title });
     }
 
