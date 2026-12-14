@@ -36,7 +36,7 @@ module.exports = {
                     const lines = str.split(/\r\n|\r|\n/)
                     lines.forEach(line => {
                         for (const key in numbers) {
-                            if (line.charAt(0) === `${numbers[key]}`) {
+                            if (line.startsWith(`${numbers[key]}`)) {
                                 embedMessage.react(`${key}`);
                             }
                         }
