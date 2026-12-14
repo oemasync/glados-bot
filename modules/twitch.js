@@ -18,21 +18,27 @@ function startTwitchModule(client) {
     tick(twitch.cooldown)
 }
 
+function delay(ms) {
+    return new Promise(function (resolve) {
+        setTimeout(resolve, ms);
+    });
+}
+
 function tick(cooldown) {
     setInterval(function () {
-        getList().then(streamers => {
-            let promise = Promise.resolve();
-            streamers.forEach(streamer => {
-                promise = promise.then(function () {
-                    getStreamStatus(streamer.name)
-                    return new Promise(function (resolve) {
-                        setTimeout(resolve, twitch.interval);
-                    });
-                });
-            })
-        })
+        getList().then(checkStreamers)
         console.log('------------------------------------------------')
     }, cooldown);
+}
+
+function checkStreamers(streamers) {
+    let promise = Promise.resolve();
+    streamers.forEach(streamer => {
+        promise = promise.then(function () {
+            getStreamStatus(streamer.name)
+            return delay(twitch.interval);
+        });
+    })
 }
 
 function getStreamStatus(input) {
