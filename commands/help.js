@@ -17,11 +17,9 @@ module.exports = {
       .setColor("#F8AA2A");
 
     commands.forEach((cmd) => {
-      helpEmbed.addField(
-        `**${message.client.prefix}${cmd.name} ${cmd.aliases ? `(${cmd.aliases})` : ""}**`,
-        `${cmd.description}`,
-        true
-      );
+      const aliasText = cmd.aliases ? `(${cmd.aliases})` : "";
+      const fieldName = `**${message.client.prefix}${cmd.name} ${aliasText}**`;
+      helpEmbed.addField(fieldName, `${cmd.description}`, true);
     });
 
     helpEmbed.setTimestamp();
