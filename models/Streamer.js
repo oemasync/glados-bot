@@ -21,6 +21,6 @@ const Streamers = db.sequelize.define(
     }
 )
 
-Streamers.sync(/*{force:true}*/)
+Streamers.sync()
 
 module.exports = Streamers
