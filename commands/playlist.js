@@ -1,14 +1,73 @@
 const { MessageEmbed } = require("discord.js");
 const { play } = require("../modules/player");
 const YouTubeAPI = require("simple-youtube-api");
-//const scdl = require("soundcloud-downloader").default;
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
-//const SOUNDCLOUD_CLIENT_ID = process.env.SOUNDCLOUD_CLIENT_ID;
-const { config } = require('../config')
+const { config, music } = require('../config')
 const youtube = new YouTubeAPI(YOUTUBE_API_KEY);
 const i18n = require("i18n");
 
 i18n.setLocale(config.locale);
+
+function hasConnectAndSpeak(message, channel) {
+  const permissions = channel.permissionsFor(message.client.user);
+  if (!permissions.has("CONNECT")) {
+    message.reply(i18n.__("playlist.missingPermissionConnect"));
+    return false;
+  }
+  if (!permissions.has("SPEAK")) {
+    message.reply(i18n.__("missingPermissionSpeak"));
+    return false;
+  }
+  return true;
+}
+
+async function fetchPlaylistByUrl(message, url) {
+  try {
+    const playlist = await youtube.getPlaylist(url, { part: "snippet" });
+    const videos = await playlist.getVideos(music.max_playlist_size || 10, { part: "snippet" });
+    return { playlist, videos };
+  } catch (error) {
+    console.error(error);
+    await message.reply(i18n.__("playlist.errorNotFoundPlaylist")).catch(console.error);
+    return null;
+  }
+}
+
+async function fetchPlaylistBySearch(message, search) {
+  try {
+    const results = await youtube.searchPlaylists(search, 1, { part: "snippet" });
+    const playlist = results[0];
+    const videos = await playlist.getVideos(music.max_playlist_size || 10, { part: "snippet" });
+    return { playlist, videos };
+  } catch (error) {
+    console.error(error);
+    await message.reply(error.message).catch(console.error);
+    return null;
+  }
+}
+
+function toSongs(videos) {
+  return videos
+    .filter((video) => video.title !== "Private video" && video.title !== "Deleted video")
+    .map((video) => ({
+      title: video.title,
+      url: video.url,
+      duration: video.durationSeconds
+    }));
+}
+
+async function joinAndPlay(message, channel, queueConstruct) {
+  try {
+    queueConstruct.connection = await channel.join();
+    await queueConstruct.connection.voice.setSelfDeaf(true);
+    play(queueConstruct.songs[0], message);
+  } catch (error) {
+    console.error(error);
+    message.client.queue.delete(message.guild.id);
+    await channel.leave();
+    return message.channel.send(i18n.__("play.cantJoinChannel", { error: error })).catch(console.error);
+  }
+}
 
 module.exports = {
   name: "playlist",
@@ -25,9 +84,7 @@ module.exports = {
         .catch(console.error);
     if (!channel) return message.reply(i18n.__("playlist.errorNotChannel")).catch(console.error);
 
-    const permissions = channel.permissionsFor(message.client.user);
-    if (!permissions.has("CONNECT")) return message.reply(i18n.__("playlist.missingPermissionConnect"));
-    if (!permissions.has("SPEAK")) return message.reply(i18n.__("missingPermissionSpeak"));
+    if (!hasConnectAndSpeak(message, channel)) return;
 
     if (serverQueue && channel !== message.guild.me.voice.channel)
       return message
@@ -35,7 +92,7 @@ module.exports = {
         .catch(console.error);
 
     const search = args.join(" ");
-    const pattern = /^.*(youtu.be\/|list=)([^#\&\?]*).*/gi;
+    const pattern = /^.*(youtu.be\/|list=)([^#&?]*).*/gi;
     const url = args[0];
     const urlValid = pattern.test(args[0]);
 
@@ -49,49 +106,19 @@ module.exports = {
       playing: true
     };
 
-    let playlist = null;
-    let videos = [];
-
+    let fetched = null;
     if (urlValid) {
-      try {
-        playlist = await youtube.getPlaylist(url, { part: "snippet" });
-        videos = await playlist.getVideos(music.max_playlist_size || 10, { part: "snippet" });
-      } catch (error) {
-        console.error(error);
-        return message.reply(i18n.__("playlist.errorNotFoundPlaylist")).catch(console.error);
-      }
-    /*} else if (scdl.isValidUrl(args[0])) {
-      if (args[0].includes("/sets/")) {
-        message.channel.send(i18n.__("playlist.fetchingPlaylist"));
-        playlist = await scdl.getSetInfo(args[0], SOUNDCLOUD_CLIENT_ID);
-        videos = playlist.tracks.map((track) => ({
-          title: track.title,
-          url: track.permalink_url,
-          duration: track.duration / 1000
-        }));
-      }*/
+      fetched = await fetchPlaylistByUrl(message, url);
     } else {
-      try {
-        const results = await youtube.searchPlaylists(search, 1, { part: "snippet" });
-        playlist = results[0];
-        videos = await playlist.getVideos(MAX_PLAYLIST_SIZE || 10, { part: "snippet" });
-      } catch (error) {
-        console.error(error);
-        return message.reply(error.message).catch(console.error);
-      }
+      fetched = await fetchPlaylistBySearch(message, search);
     }
+    if (!fetched) return;
+    const { playlist, videos } = fetched;
 
-    const newSongs = videos
-      .filter((video) => video.title !== "Private video" && video.title !== "Deleted video")
-      .map((video) => {
-        return (song = {
-          title: video.title,
-          url: video.url,
-          duration: video.durationSeconds
-        });
-      });
+    const newSongs = toSongs(videos);
 
-    serverQueue ? serverQueue.songs.push(...newSongs) : queueConstruct.songs.push(...newSongs);
+    if (serverQueue) serverQueue.songs.push(...newSongs);
+    else queueConstruct.songs.push(...newSongs);
 
     let playlistEmbed = new MessageEmbed()
       .setTitle(`${playlist.title}`)
@@ -108,17 +135,7 @@ module.exports = {
 
     if (!serverQueue) {
       message.client.queue.set(message.guild.id, queueConstruct);
-
-      try {
-        queueConstruct.connection = await channel.join();
-        await queueConstruct.connection.voice.setSelfDeaf(true);
-        play(queueConstruct.songs[0], message);
-      } catch (error) {
-        console.error(error);
-        message.client.queue.delete(message.guild.id);
-        await channel.leave();
-        return message.channel.send(i18n.__("play.cantJoinChannel", { error: error })).catch(console.error);
-      }
+      await joinAndPlay(message, channel, queueConstruct);
     }
   }
 };
